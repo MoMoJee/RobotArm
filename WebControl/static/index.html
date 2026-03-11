@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>机械臂 Web 控制台</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<div class="app-layout">
+
+  <!-- ==================== 左侧面板 ==================== -->
+  <div class="panel">
+
+    <!-- 连接 -->
+    <div class="panel-section">
+      <h3>蓝牙连接</h3>
+      <div class="conn-row">
+        <button id="btn-connect">连接</button>
+        <button id="btn-disconnect" disabled>断开</button>
+        <span id="conn-status" class="status-off">未连接</span>
+      </div>
+    </div>
+
+    <!-- 舵机控制 -->
+    <div class="panel-section">
+      <h3>舵机控制</h3>
+
+      <!-- A轴 底座 -->
+      <div class="axis-control">
+        <div class="axis-header">
+          <span class="label">底座旋转 (A)</span>
+          <span class="value" id="val-base">90°</span>
+        </div>
+        <div class="axis-row">
+          <button id="btn-base-minus">−</button>
+          <input type="range" id="slider-base" min="0" max="180" value="90">
+          <button id="btn-base-plus">+</button>
+        </div>
+      </div>
+
+      <!-- B轴 大臂 -->
+      <div class="axis-control">
+        <div class="axis-header">
+          <span class="label">大臂俯仰 (B)</span>
+          <span class="value" id="val-upper">30°</span>
+        </div>
+        <div class="axis-row">
+          <button id="btn-upper-minus">−</button>
+          <input type="range" id="slider-upper" min="14" max="91" value="30">
+          <button id="btn-upper-plus">+</button>
+        </div>
+      </div>
+
+      <!-- C轴 小臂 -->
+      <div class="axis-control">
+        <div class="axis-header">
+          <span class="label">小臂俯仰 (C)</span>
+          <span class="value" id="val-lower">150°</span>
+        </div>
+        <div class="axis-row">
+          <button id="btn-lower-minus">−</button>
+          <input type="range" id="slider-lower" min="110" max="180" value="150">
+          <button id="btn-lower-plus">+</button>
+        </div>
+      </div>
+
+      <!-- G轴 夹爪 -->
+      <div class="axis-control">
+        <div class="axis-header">
+          <span class="label">夹爪开合 (G)</span>
+          <span class="value" id="val-gripper">120°</span>
+        </div>
+        <div class="axis-row">
+          <button id="btn-gripper-minus">−</button>
+          <input type="range" id="slider-gripper" min="104" max="147" value="120">
+          <button id="btn-gripper-plus">+</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 末端位置 -->
+    <div class="panel-section">
+      <h3>末端位置</h3>
+      <div id="end-pos">X=0  Y=0  Z=0 mm</div>
+    </div>
+
+    <!-- IK 逆运动学 -->
+    <div class="panel-section">
+      <h3>目标坐标 (IK)</h3>
+      <div class="ik-row">
+        <label>X</label><input type="number" id="ik-x" value="150">
+        <label>Y</label><input type="number" id="ik-y" value="100">
+        <label>Z</label><input type="number" id="ik-z" value="0">
+      </div>
+      <button id="btn-goto">前往目标</button>
+      <div id="ik-status"></div>
+    </div>
+
+  </div>
+
+  <!-- ==================== 右侧 3D 画布 ==================== -->
+  <div class="canvas-area">
+    <div id="canvas-container"></div>
+  </div>
+
+</div>
+
+<!-- Three.js ES 模块 importmap -->
+<script type="importmap">
+{
+  "imports": {
+    "three":          "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/":  "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<!-- 单一模块入口，其余 JS 通过 ES import 链式加载 -->
+<script type="module" src="/static/js/app.js"></script>
+
+</body>
+</html>

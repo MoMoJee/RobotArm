@@ -1,0 +1,69 @@
+{
+  "version": "1.0",
+  "last_modified": "2026-01-17T18:10:12.324962",
+  "servos": {
+    "base": {
+      "id": 0,
+      "name": "底座旋转",
+      "type": "MG996",
+      "initial_angle": 90,
+      "min_angle": 0,
+      "max_angle": 180,
+      "calibrated": false
+    },
+    "upper": {
+      "id": 1,
+      "name": "大臂俯仰",
+      "type": "MG996",
+      "initial_angle": 30,
+      "min_angle": 14,
+      "max_angle": 91,
+      "calibrated": false
+    },
+    "lower": {
+      "id": 2,
+      "name": "小臂俯仰",
+      "type": "MG996",
+      "initial_angle": 150,
+      "min_angle": null,
+      "max_angle": null,
+      "safe_angle": 150,
+      "calibrated": false,  
+      "limit_map": {
+        "20": [
+          135,
+          180
+        ],
+        "60": [
+          110,
+          170
+        ],
+        "70": [
+          118,
+          180
+        ],
+        "90": [
+          105,
+          155
+        ],
+        "40": [
+          135,
+          180
+        ],
+        "14": [
+          142,
+          180
+        ]
+      }
+    },
+    "gripper": {
+      "id": 3,
+      "name": "末端夹爪",
+      "type": "MG90S",
+      "initial_angle": 120,
+      "min_angle": 104,
+      "max_angle": 147,
+      "calibrated": true
+    }
+  }
+}
