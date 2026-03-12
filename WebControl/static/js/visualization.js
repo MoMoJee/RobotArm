@@ -168,6 +168,189 @@ class RobotVisualization {
     if (this._targetMesh) this._targetMesh.visible = false;
   }
 
+  // ==================== 平面模式 ====================
+
+  /**
+   * 显示切割平面 + 可达区域点
+   * @param {object} plane — Kinematics.buildPlane 返回值
+   * @param {Float32Array} reachMap — Kinematics.computePlaneReachMap 返回的 xyz 数组
+   */
+  showPlane(plane, reachMap) {
+    this.hidePlane();
+
+    // 半透明平面 (400x400 mm 方形)
+    const planeSize = 400;
+    const planeGeom = new THREE.PlaneGeometry(planeSize, planeSize);
+    const planeMat = new THREE.MeshBasicMaterial({
+      color: 0x4488ff,
+      transparent: true,
+      opacity: 0.12,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this._planeMesh = new THREE.Mesh(planeGeom, planeMat);
+
+    // 对齐平面: 默认 PlaneGeometry 法线 = +Z, 我们需要旋转到 plane.normal
+    const defaultNormal = new THREE.Vector3(0, 0, 1);
+    const targetNormal = new THREE.Vector3(plane.normal.x, plane.normal.y, plane.normal.z);
+    const quat = new THREE.Quaternion().setFromUnitVectors(defaultNormal, targetNormal);
+    this._planeMesh.quaternion.copy(quat);
+    this._planeMesh.position.set(plane.anchor.x, plane.anchor.y, plane.anchor.z);
+    this.scene.add(this._planeMesh);
+
+    // 可达区域点
+    if (reachMap.length > 0) {
+      const reachGeom = new THREE.BufferGeometry();
+      reachGeom.setAttribute("position", new THREE.BufferAttribute(reachMap, 3));
+      const reachMat = new THREE.PointsMaterial({
+        color: 0x44ff88,
+        size: 3,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+      });
+      this._planeReachPts = new THREE.Points(reachGeom, reachMat);
+      this.scene.add(this._planeReachPts);
+    }
+
+    // 存储 THREE.Plane 用于 raycasting
+    this._threePlane = new THREE.Plane(targetNormal,
+      -(plane.anchor.x * plane.normal.x + plane.anchor.y * plane.normal.y + plane.anchor.z * plane.normal.z));
+
+    // 平面光标
+    if (!this._planeCursor) {
+      const cGeo = new THREE.SphereGeometry(5, 10, 10);
+      const cMat = new THREE.MeshStandardMaterial({ color: 0xff44ff, emissive: 0xff44ff, emissiveIntensity: 0.4 });
+      this._planeCursor = new THREE.Mesh(cGeo, cMat);
+      this.scene.add(this._planeCursor);
+    }
+    this._planeCursor.visible = false;
+  }
+
+  /**
+   * 更新平面光标位置
+   */
+  updatePlaneCursor(worldPos) {
+    if (!this._planeCursor) return;
+    this._planeCursor.position.set(worldPos.x, worldPos.y, worldPos.z);
+    this._planeCursor.visible = true;
+  }
+
+  hidePlaneCursor() {
+    if (this._planeCursor) this._planeCursor.visible = false;
+  }
+
+  /**
+   * 鼠标 NDC → 射线与平面交点 (世界坐标)
+   * @param {number} ndcX — [-1, 1]
+   * @param {number} ndcY — [-1, 1]
+   * @returns {{x,y,z}|null}
+   */
+  intersectPlane(ndcX, ndcY) {
+    if (!this._threePlane) return null;
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const intersect = new THREE.Vector3();
+    const hit = raycaster.ray.intersectPlane(this._threePlane, intersect);
+    return hit ? { x: intersect.x, y: intersect.y, z: intersect.z } : null;
+  }
+
+  /**
+   * 清除平面相关元素
+   */
+  hidePlane() {
+    if (this._planeMesh) {
+      this.scene.remove(this._planeMesh);
+      this._planeMesh.geometry.dispose();
+      this._planeMesh.material.dispose();
+      this._planeMesh = null;
+    }
+    if (this._planeReachPts) {
+      this.scene.remove(this._planeReachPts);
+      this._planeReachPts.geometry.dispose();
+      this._planeReachPts.material.dispose();
+      this._planeReachPts = null;
+    }
+    if (this._planeCursor) {
+      this._planeCursor.visible = false;
+    }
+    this._threePlane = null;
+  }
+
+  /**
+   * 获取 canvas DOM 元素 (app.js 用于绑定鼠标事件)
+   */
+  getDomElement() {
+    return this.renderer.domElement;
+  }
+
+  // ==================== 标记点 ====================
+
+  showWaypoints(waypoints) {
+    this._clearWaypoints();
+    this._wpMeshes = [];
+    waypoints.forEach(wp => {
+      const geo = new THREE.SphereGeometry(4, 8, 8);
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xff8800, emissive: 0xff6600, emissiveIntensity: 0.3
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(wp.x, wp.y, wp.z);
+      mesh.userData = { waypointId: wp.id };
+      this.scene.add(mesh);
+      this._wpMeshes.push(mesh);
+    });
+  }
+
+  _clearWaypoints() {
+    if (!this._wpMeshes) return;
+    this._wpMeshes.forEach(m => {
+      this.scene.remove(m);
+      m.geometry.dispose();
+      m.material.dispose();
+    });
+    this._wpMeshes = [];
+  }
+
+  highlightWaypoint(wpId) {
+    if (!this._wpMeshes) return;
+    this._wpMeshes.forEach(m => {
+      m.material.emissiveIntensity = (m.userData.waypointId === wpId) ? 0.9 : 0.3;
+    });
+  }
+
+  /**
+   * 射线拣选标记点
+   * @returns {string|null} waypointId
+   */
+  raycastWaypoint(ndcX, ndcY) {
+    if (!this._wpMeshes || this._wpMeshes.length === 0) return null;
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const hits = rc.intersectObjects(this._wpMeshes);
+    return hits.length > 0 ? hits[0].object.userData.waypointId : null;
+  }
+
+  // ==================== 线路可视化 ====================
+
+  showRouteLine(waypoints, pointIds) {
+    this.hideRouteLine();
+    const ordered = pointIds.map(id => waypoints.find(w => w.id === id)).filter(Boolean);
+    if (ordered.length < 2) return;
+    const pts = ordered.map(w => new THREE.Vector3(w.x, w.y, w.z));
+    const geom = new THREE.BufferGeometry().setFromPoints(pts);
+    this._routeLine = new THREE.Line(geom, new THREE.LineBasicMaterial({ color: 0xff44aa, linewidth: 2 }));
+    this.scene.add(this._routeLine);
+  }
+
+  hideRouteLine() {
+    if (!this._routeLine) return;
+    this.scene.remove(this._routeLine);
+    this._routeLine.geometry.dispose();
+    this._routeLine.material.dispose();
+    this._routeLine = null;
+  }
+
   // ==================== 渲染循环 ====================
   _animate() {
     requestAnimationFrame(this._animate);

@@ -92,7 +92,7 @@ function clamp(v, lo, hi) {
  *   joints[4] = 夹爪尖端
  */
 function forwardKinematics(as, bs, cs) {
-  const azDeg = (as - 90) * (28 / 72);  // 底座实际旋转角 (deg)
+  const azDeg = -(as - 90) * (28 / 72); // 底座实际旋转角 (deg), 取负使 As↑ → 右旋
   const azRad = azDeg * DEG;
 
   // — 在 XoY 平面内先算径向 r 和高度 y —
@@ -145,7 +145,7 @@ function inverseKinematics(x, y, z) {
   const rTotal = Math.sqrt(x * x + z * z);
   const azRad = Math.atan2(z, x);
   const azDeg = azRad / DEG;
-  const as = azDeg * (72 / 28) + 90;
+  const as = 90 - azDeg * (72 / 28);
   if (as < AS_MIN || as > AS_MAX) return null;
 
   // 2) 腕关节 = 夹爪尖端减去夹爪偏移 (水平 60mm, 垂直 30mm)
@@ -220,6 +220,99 @@ function computeReachableCloud(step = 4) {
   return new Float32Array(points);
 }
 
+// ==================== 平面运动模式 ====================
+
+/**
+ * 构建一个通过 anchor 点、法线由球坐标给定的平面
+ * @param {{x,y,z}} anchor — 平面过此点 (通常是当前末端位置)
+ * @param {number} elevDeg — 法线仰角 (0=水平, 90=竖直朝上)
+ * @param {number} azDeg   — 法线方位角 (deg, 0=+X, 90=+Z) 
+ * @returns {{ anchor, normal, u, v, d }}
+ *   u, v 为平面内正交单位向量, d = -dot(normal, anchor)
+ */
+function buildPlane(anchor, elevDeg, azDeg) {
+  const elRad = elevDeg * DEG;
+  const azRad = azDeg * DEG;
+  // 法线 (球坐标 → 直角)
+  const nx = Math.cos(elRad) * Math.cos(azRad);
+  const ny = Math.sin(elRad);
+  const nz = Math.cos(elRad) * Math.sin(azRad);
+  const normal = { x: nx, y: ny, z: nz };
+
+  // 构造平面内两个正交基向量 u, v
+  // 选择与 normal 不平行的辅助向量
+  const aux = Math.abs(ny) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+  // u = normalize(aux × normal)
+  let u = cross(aux, normal);
+  u = normalize3(u);
+  // v = normal × u
+  let v = cross(normal, u);
+  v = normalize3(v);
+
+  const d = -(nx * anchor.x + ny * anchor.y + nz * anchor.z);
+  return { anchor: { ...anchor }, normal, u, v, d };
+}
+
+function cross(a, b) {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+
+function normalize3(v) {
+  const len = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1;
+  return { x: v.x / len, y: v.y / len, z: v.z / len };
+}
+
+/**
+ * 将世界坐标投影到平面局部坐标 (s, t)
+ * s = dot(pt - anchor, u),  t = dot(pt - anchor, v)
+ */
+function projectToPlane(worldPt, plane) {
+  const dx = worldPt.x - plane.anchor.x;
+  const dy = worldPt.y - plane.anchor.y;
+  const dz = worldPt.z - plane.anchor.z;
+  return {
+    s: dx * plane.u.x + dy * plane.u.y + dz * plane.u.z,
+    t: dx * plane.v.x + dy * plane.v.y + dz * plane.v.z,
+  };
+}
+
+/**
+ * 平面局部坐标 (s, t) → 世界坐标
+ */
+function planeToWorld(s, t, plane) {
+  return {
+    x: plane.anchor.x + s * plane.u.x + t * plane.v.x,
+    y: plane.anchor.y + s * plane.u.y + t * plane.v.y,
+    z: plane.anchor.z + s * plane.u.z + t * plane.v.z,
+  };
+}
+
+/**
+ * 计算平面上可达区域网格
+ * 在 anchor 周围 [-extent, +extent] 范围内采样，返回可达格点的世界坐标
+ * @param {object} plane — buildPlane 返回的平面
+ * @param {number} extent — 采样半径 (mm), 默认 250
+ * @param {number} step — 采样步长 (mm), 默认 8
+ * @returns {Float32Array} — xyz 交错数组 (可达点)
+ */
+function computePlaneReachMap(plane, extent = 250, step = 8) {
+  const pts = [];
+  for (let s = -extent; s <= extent; s += step) {
+    for (let t = -extent; t <= extent; t += step) {
+      const w = planeToWorld(s, t, plane);
+      const ik = inverseKinematics(w.x, w.y, w.z);
+      if (ik) {
+        pts.push(w.x, w.y, w.z);
+      }
+    }
+  }
+  return new Float32Array(pts);
+}
+
 // 导出到全局
 export const Kinematics = {
   forwardKinematics,
@@ -227,5 +320,9 @@ export const Kinematics = {
   validateLimits,
   csRange,
   computeReachableCloud,
+  buildPlane,
+  projectToPlane,
+  planeToWorld,
+  computePlaneReachMap,
   AS_MIN, AS_MAX, BS_MIN, BS_MAX, GS_MIN, GS_MAX,
 };

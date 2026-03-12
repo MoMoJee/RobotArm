@@ -86,16 +86,71 @@
       <div id="end-pos">X=0  Y=0  Z=0 mm</div>
     </div>
 
-    <!-- IK 逆运动学 -->
+    <!-- IK 逆运动学 & 标记点 -->
     <div class="panel-section">
-      <h3>目标坐标 (IK)</h3>
+      <h3>目标坐标 & 标记点</h3>
       <div class="ik-row">
         <label>X</label><input type="number" id="ik-x" value="150">
         <label>Y</label><input type="number" id="ik-y" value="100">
         <label>Z</label><input type="number" id="ik-z" value="0">
       </div>
-      <button id="btn-goto">前往目标</button>
+      <div class="ik-actions">
+        <button id="btn-goto">前往目标</button>
+        <button id="btn-mark">标记当前点</button>
+      </div>
       <div id="ik-status"></div>
+      <div class="wp-list-header">
+        <span>标记点</span>
+        <span class="wp-count" id="wp-count">0</span>
+      </div>
+      <div id="waypoint-list" class="wp-list"></div>
+    </div>
+
+    <!-- 线路管理 -->
+    <div class="panel-section">
+      <h3>线路管理</h3>
+      <div id="route-builder" class="route-builder" style="display:none">
+        <div class="route-builder-info">点击标记点添加到线路</div>
+        <div id="route-builder-pts" class="route-builder-pts"></div>
+        <div class="route-builder-actions">
+          <button id="btn-route-finish">完成</button>
+          <button id="btn-route-cancel">取消</button>
+        </div>
+      </div>
+      <div class="route-top-actions">
+        <button id="btn-route-new">创建线路</button>
+        <button id="btn-route-stop" disabled style="display:none">停止运行</button>
+      </div>
+      <div id="route-list" class="route-list"></div>
+    </div>
+
+    <!-- 平面运动模式 -->
+    <div class="panel-section">
+      <h3>平面运动模式</h3>
+
+      <div class="plane-row">
+        <span class="label">法线仰角</span>
+        <input type="range" id="plane-elev" min="-90" max="90" value="90" class="plane-slider">
+        <span class="value" id="plane-elev-val">90°</span>
+      </div>
+      <div class="plane-row">
+        <span class="label">法线方位角</span>
+        <input type="range" id="plane-az" min="-180" max="180" value="0" class="plane-slider">
+        <span class="value" id="plane-az-val">0°</span>
+      </div>
+
+      <div class="plane-presets">
+        <button id="btn-plane-preset-vr" class="plane-preset-btn" title="法线水平 · 垂直于当前底座朝向">竖直径向</button>
+        <button id="btn-plane-preset-hz" class="plane-preset-btn" title="法线朝上 · 水平移动">水平</button>
+      </div>
+
+      <div class="plane-actions">
+        <button id="btn-plane-create">创建平面</button>
+        <button id="btn-plane-exit" disabled>退出平面</button>
+      </div>
+
+      <div id="plane-status" class="plane-status"></div>
+      <div class="plane-hint">激活后: 点击3D画布 / 方向键 (↑↓←→) 移动</div>
     </div>
 
   </div>

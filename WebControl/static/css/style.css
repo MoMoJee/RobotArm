@@ -172,9 +172,24 @@ body {
   border-radius: 4px;
   cursor: pointer;
   font-size: 13px;
-  margin-top: 8px;
 }
 #btn-goto:hover { background: #cc8833; }
+
+.ik-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+#btn-mark {
+  padding: 6px 16px;
+  background: #2266aa;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+#btn-mark:hover { background: #3388cc; }
 
 #ik-status {
   font-size: 12px;
@@ -182,12 +197,267 @@ body {
   min-height: 16px;
 }
 
+/* ==================== 标记点列表 ==================== */
+.wp-list-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #2a2a44;
+  font-size: 12px;
+  color: #88aacc;
+}
+.wp-count {
+  background: #2a2a50;
+  padding: 1px 7px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #bbccee;
+}
+.wp-list {
+  max-height: 160px;
+  overflow-y: auto;
+}
+.wp-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border-bottom: 1px solid #1e1e38;
+  font-size: 12px;
+}
+.wp-name {
+  color: #ffcc66;
+  cursor: pointer;
+  font-weight: 600;
+  min-width: 32px;
+}
+.wp-name:hover { text-decoration: underline; }
+.wp-coords {
+  color: #8899bb;
+  flex: 1;
+  font-family: monospace;
+  font-size: 11px;
+}
+.wp-del {
+  background: none;
+  border: none;
+  color: #885555;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 4px;
+}
+.wp-del:hover { color: #ff6666; }
+
+/* ==================== 线路管理 ==================== */
+.route-builder {
+  background: #1a1a3a;
+  border: 1px solid #4444aa;
+  border-radius: 4px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+.route-builder-info {
+  font-size: 12px;
+  color: #aaaaff;
+  margin-bottom: 6px;
+}
+.route-builder-pts {
+  max-height: 120px;
+  overflow-y: auto;
+}
+.rb-pt {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 4px;
+  font-size: 12px;
+  color: #ccccee;
+}
+.rb-pt-del {
+  background: none;
+  border: none;
+  color: #885555;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 1px 4px;
+}
+.rb-pt-del:hover { color: #ff6666; }
+.route-builder-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.route-builder-actions button {
+  flex: 1;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 3px;
+  font-size: 12px;
+  cursor: pointer;
+}
+#btn-route-finish { background: #228844; color: #fff; }
+#btn-route-finish:hover { background: #33aa55; }
+#btn-route-cancel { background: #663344; color: #fff; }
+#btn-route-cancel:hover { background: #884455; }
+
+.route-top-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.route-top-actions button {
+  padding: 5px 12px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+#btn-route-new { background: #5544aa; color: #fff; }
+#btn-route-new:hover { background: #6655cc; }
+#btn-route-new:disabled { background: #332244; color: #666; cursor: default; }
+#btn-route-stop { background: #aa3333; color: #fff; }
+#btn-route-stop:hover { background: #cc4444; }
+
+.route-list { max-height: 200px; overflow-y: auto; }
+.rt-item {
+  background: #1a1a35;
+  border: 1px solid #2a2a48;
+  border-radius: 4px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+.rt-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.rt-name { color: #ffaa66; font-weight: 600; font-size: 13px; }
+.rt-info { color: #8899bb; font-size: 11px; }
+.rt-path {
+  font-size: 11px;
+  color: #7788aa;
+  margin: 3px 0;
+  font-family: monospace;
+  word-break: break-all;
+}
+.rt-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+.rt-btn {
+  padding: 2px 8px;
+  border: none;
+  border-radius: 3px;
+  font-size: 11px;
+  cursor: pointer;
+  color: #fff;
+}
+.rt-run { background: #336644; }
+.rt-run:hover { background: #448855; }
+.rt-edit { background: #445588; }
+.rt-edit:hover { background: #5566aa; }
+.rt-del { background: #664433; }
+.rt-del:hover { background: #885544; }
+
 /* ==================== 末端位置显示 ==================== */
 #end-pos {
   font-family: monospace;
   font-size: 13px;
   color: #aaddff;
   padding: 4px 0;
+}
+
+/* ==================== 平面模式 ==================== */
+.plane-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.plane-row .label {
+  width: 72px;
+  color: #aaccee;
+  flex-shrink: 0;
+}
+.plane-row .value {
+  width: 40px;
+  color: #ffdd88;
+  font-family: monospace;
+  text-align: right;
+  flex-shrink: 0;
+}
+.plane-slider {
+  flex: 1;
+  height: 5px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: #333366;
+  border-radius: 3px;
+  outline: none;
+}
+.plane-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #aa88ff;
+  cursor: pointer;
+}
+.plane-presets {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+.plane-preset-btn {
+  flex: 1;
+  padding: 4px 8px;
+  border: 1px solid #444488;
+  border-radius: 3px;
+  background: #222244;
+  color: #bbbbee;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.plane-preset-btn:hover { background: #333366; }
+.plane-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.plane-actions button {
+  flex: 1;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: background 0.15s;
+}
+#btn-plane-create {
+  background: #5544aa;
+  color: #fff;
+}
+#btn-plane-create:hover { background: #6655cc; }
+#btn-plane-exit {
+  background: #663344;
+  color: #fff;
+}
+#btn-plane-exit:hover { background: #884455; }
+#btn-plane-exit:disabled { background: #332233; color: #666; cursor: default; }
+.plane-status {
+  font-size: 12px;
+  margin-top: 6px;
+  min-height: 16px;
+}
+.plane-hint {
+  font-size: 11px;
+  color: #666688;
+  margin-top: 4px;
 }
 
 /* ==================== 响应式 ==================== */
