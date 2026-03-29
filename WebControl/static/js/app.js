@@ -23,10 +23,26 @@ import { WaypointStore }      from "./waypoints.js";
   };
 
   const AXIS_NAMES = ["base", "upper", "lower", "gripper"];
-  const STEP_SIZES = [2, 1, 1, 2];
+
+  // 速度 (度/秒) — A轴加速, 其他适中
+  const AXIS_SPEEDS = [120, 40, 40, 60];
+  const CART_SPEED  = 100;  // mm/s (直角坐标)
+  const PLANE_SPEED = 100;  // mm/s (平面内)
 
   let viz = null;
-  let btnInterval = null;
+
+  // ---- 动画循环 & 输入跟踪 ----
+  const heldButtons = {};   // { 'axis-0': 1|-1, ... }
+  const heldKeys = new Set();
+  const smoothAngles = [...state.angles]; // float, 用于轴按钮累加
+  let animRunning = false;
+  let lastFrameTime = 0;
+
+  // 直角坐标/平面键盘移动用的浮点位置累加器 (关键: 不依赖 FK 每帧重置)
+  let targetPos = null;  // {x, y, z} mm — 自由模式
+  let targetST  = null;  // {s, t} mm    — 平面模式
+
+  function resetTargetPos() { targetPos = null; targetST = null; }
 
   // 平面模式状态
   const planeState = {
@@ -35,7 +51,6 @@ import { WaypointStore }      from "./waypoints.js";
     elevDeg: 90,
     azDeg: 0,
   };
-  const PLANE_STEP = 8;
   let _planeDebounce = null;
 
   // 标记点 & 线路
@@ -73,31 +88,27 @@ import { WaypointStore }      from "./waypoints.js";
       const slider = document.getElementById(`slider-${name}`);
       slider.addEventListener("input", () => {
         state.angles[i] = parseInt(slider.value, 10);
+        smoothAngles[i] = state.angles[i];
         onAnglesChanged();
       });
 
       const btnPlus  = document.getElementById(`btn-${name}-plus`);
       const btnMinus = document.getElementById(`btn-${name}-minus`);
 
-      const startStep = (dir) => {
-        doStep(i, dir);
-        btnInterval = setInterval(() => doStep(i, dir), 60);
-      };
-      const stopStep = () => {
-        if (btnInterval) { clearInterval(btnInterval); btnInterval = null; }
-      };
+      const holdStart = (dir) => { heldButtons[`axis-${i}`] = dir; ensureAnimLoop(); };
+      const holdEnd   = ()    => { delete heldButtons[`axis-${i}`]; };
 
-      btnPlus.addEventListener("mousedown",  () => startStep(1));
-      btnPlus.addEventListener("mouseup",    stopStep);
-      btnPlus.addEventListener("mouseleave", stopStep);
-      btnPlus.addEventListener("touchstart", (e) => { e.preventDefault(); startStep(1); });
-      btnPlus.addEventListener("touchend",   stopStep);
+      btnPlus.addEventListener("mousedown",  () => holdStart(1));
+      btnPlus.addEventListener("mouseup",    holdEnd);
+      btnPlus.addEventListener("mouseleave", holdEnd);
+      btnPlus.addEventListener("touchstart", (e) => { e.preventDefault(); holdStart(1); });
+      btnPlus.addEventListener("touchend",   holdEnd);
 
-      btnMinus.addEventListener("mousedown",  () => startStep(-1));
-      btnMinus.addEventListener("mouseup",    stopStep);
-      btnMinus.addEventListener("mouseleave", stopStep);
-      btnMinus.addEventListener("touchstart", (e) => { e.preventDefault(); startStep(-1); });
-      btnMinus.addEventListener("touchend",   stopStep);
+      btnMinus.addEventListener("mousedown",  () => holdStart(-1));
+      btnMinus.addEventListener("mouseup",    holdEnd);
+      btnMinus.addEventListener("mouseleave", holdEnd);
+      btnMinus.addEventListener("touchstart", (e) => { e.preventDefault(); holdEnd(); holdStart(-1); });
+      btnMinus.addEventListener("touchend",   holdEnd);
     });
 
     // IK 目标输入
@@ -164,8 +175,10 @@ import { WaypointStore }      from "./waypoints.js";
     syncUI();
     if (viz) viz.updateSkeleton(state.angles[0], state.angles[1], state.angles[2]);
 
-    // 平面模式方向键
-    window.addEventListener("keydown", onPlaneKeyDown);
+    // 统一键盘输入
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup",   onKeyUp);
+    window.addEventListener("blur",    () => heldKeys.clear()); // 窗口失焦清空
 
     // --- 5. 加载标记点和线路 ---
     loadWaypointsAndRoutes();
@@ -198,19 +211,155 @@ import { WaypointStore }      from "./waypoints.js";
   // ==================== BLE 状态回调 ====================
   function onBLEState(anglesArr) {
     for (let i = 0; i < 4; i++) state.angles[i] = anglesArr[i];
+    // 仅在无键盘/按钮输入时才同步 smoothAngles 并重置浮点累加器
+    // 若正在按键，下一帧 IK 会覆盖 smoothAngles；贸然重置会打断连续位移
+    if (!hasAnyInput()) {
+      for (let i = 0; i < 4; i++) smoothAngles[i] = anglesArr[i];
+      resetTargetPos();
+    }
     syncUI();
     if (viz) viz.updateSkeleton(state.angles[0], state.angles[1], state.angles[2]);
   }
 
-  // ==================== 步进控制 ====================
-  function doStep(axisIdx, dir) {
-    state.angles[axisIdx] += dir * STEP_SIZES[axisIdx];
-    state.angles = Kinematics.validateLimits(...state.angles);
-    onAnglesChanged();
+  // ==================== 动画循环 ( `  ) ====================
+
+  function ensureAnimLoop() {
+    if (animRunning) return;
+    animRunning = true;
+    lastFrameTime = performance.now();
+    requestAnimationFrame(animTick);
+  }
+
+  function animTick(now) {
+    const dt = Math.min(now - lastFrameTime, 50) / 1000; // cap 50ms
+    lastFrameTime = now;
+    let needApply = false;
+
+    // 1. 轴按钮持续运动
+    for (let i = 0; i < 4; i++) {
+      const dir = heldButtons[`axis-${i}`];
+      if (dir) {
+        smoothAngles[i] += dir * AXIS_SPEEDS[i] * dt;
+        needApply = true;
+      }
+    }
+
+    // 2. 键盘移动 (直角坐标 / 平面)
+    if (heldKeys.size > 0) {
+      needApply = applyKeyboardMovement(dt) || needApply;
+    }
+
+    // 3. 应用变化
+    if (needApply) {
+      applySmooth();
+    }
+
+    // 4. 继续循环 or 停止
+    if (hasAnyInput()) {
+      requestAnimationFrame(animTick);
+    } else {
+      animRunning = false;
+    }
+  }
+
+  function hasAnyInput() {
+    return Object.keys(heldButtons).length > 0 || heldKeys.size > 0;
+  }
+
+  /** 键盘 → 直角坐标 / 平面移动; 返回 true 如果有输入方向 */
+  function applyKeyboardMovement(dt) {
+    const right = heldKeys.has("d") || heldKeys.has("arrowright");
+    const left  = heldKeys.has("a") || heldKeys.has("arrowleft");
+    const fwd   = heldKeys.has("w") || heldKeys.has("arrowup");
+    const back  = heldKeys.has("s") || heldKeys.has("arrowdown");
+    const up    = heldKeys.has("z") || heldKeys.has("e");
+    const down  = heldKeys.has("x") || heldKeys.has("q");
+    if (!right && !left && !fwd && !back && !up && !down) return false;
+
+    if (planeState.active && planeState.plane) {
+      // --- 平面模式: 累加 u/v 方向 ---
+      if (!targetST) {
+        const ep = Kinematics.forwardKinematics(smoothAngles[0], smoothAngles[1], smoothAngles[2]).endPos;
+        const proj = Kinematics.projectToPlane(ep, planeState.plane);
+        targetST = { s: proj.s, t: proj.t };
+      }
+      if (right) targetST.s += PLANE_SPEED * dt;
+      if (left)  targetST.s -= PLANE_SPEED * dt;
+      if (fwd)   targetST.t += PLANE_SPEED * dt;
+      if (back)  targetST.t -= PLANE_SPEED * dt;
+      const w = Kinematics.planeToWorld(targetST.s, targetST.t, planeState.plane);
+      const ik = Kinematics.inverseKinematics(w.x, w.y, w.z);
+      if (ik) { smoothAngles[0] = ik[0]; smoothAngles[1] = ik[1]; smoothAngles[2] = ik[2]; }
+      return true;
+    } else {
+      // --- 自由直角坐标移动: 累加 targetPos (浮点!) ---
+      if (!targetPos) {
+        const ep = Kinematics.forwardKinematics(smoothAngles[0], smoothAngles[1], smoothAngles[2]).endPos;
+        targetPos = { x: ep.x, y: ep.y, z: ep.z };
+      }
+      if (right) targetPos.x += CART_SPEED * dt;
+      if (left)  targetPos.x -= CART_SPEED * dt;
+      if (fwd)   targetPos.z -= CART_SPEED * dt;
+      if (back)  targetPos.z += CART_SPEED * dt;
+      if (up)    targetPos.y += CART_SPEED * dt;
+      if (down)  targetPos.y -= CART_SPEED * dt;
+      const ik = Kinematics.inverseKinematics(targetPos.x, targetPos.y, targetPos.z);
+      if (ik) { smoothAngles[0] = ik[0]; smoothAngles[1] = ik[1]; smoothAngles[2] = ik[2]; }
+      // 不可达时不回退 targetPos — 保留累加值直到下次可达
+      return true;
+    }
+  }
+
+  /** 将 smoothAngles 取整、验证后应用到 state，仅在有变化时更新 */
+  function applySmooth() {
+    const rounded = [Math.round(smoothAngles[0]), Math.round(smoothAngles[1]),
+                     Math.round(smoothAngles[2]), Math.round(smoothAngles[3])];
+    const validated = Kinematics.validateLimits(...rounded);
+    // 回写 smooth，防止超限漂移
+    for (let i = 0; i < 4; i++) {
+      if (Math.round(smoothAngles[i]) !== validated[i]) smoothAngles[i] = validated[i];
+    }
+    const changed = validated.some((v, i) => v !== state.angles[i]);
+    if (!changed) return;
+    state.angles = validated;
+    syncUI();
+    const endPos = viz ? viz.updateSkeleton(state.angles[0], state.angles[1], state.angles[2]) : null;
+    updateEndPosDisplay(endPos);
+    sendAngles();
+  }
+
+  // ==================== 键盘事件 ====================
+
+  const NAV_KEYS = new Set([
+    "arrowup", "arrowdown", "arrowleft", "arrowright",
+    "w", "a", "s", "d", "e", "q",
+    "z",  // Z = 末端上升  (原 Shift, 已改)
+    "x",  // X = 末端下降  (原 Ctrl, 已改)
+    // 注: shift/ctrl 已移除，避免触发浏览器扩展报错
+  ]);
+
+  function onKeyDown(e) {
+    const key = e.key.toLowerCase();
+    if (!NAV_KEYS.has(key)) return;
+    // 文字输入框中不拦截（数字坐标输入等），但 range 滑块可以拦截
+    const tag = e.target.tagName;
+    if (tag === "TEXTAREA") return;
+    if (tag === "INPUT" && e.target.type !== "range") return;
+    e.preventDefault();
+    if (heldKeys.has(key)) return; // 防止 repeat
+    heldKeys.add(key);
+    ensureAnimLoop();
+  }
+
+  function onKeyUp(e) {
+    const key = e.key.toLowerCase();
+    heldKeys.delete(key);
   }
 
   function onAnglesChanged() {
     state.angles = Kinematics.validateLimits(...state.angles);
+    for (let i = 0; i < 4; i++) smoothAngles[i] = state.angles[i];
+    resetTargetPos(); // 外部修改角度时重置浮点累加器
     syncUI();
     const endPos = viz ? viz.updateSkeleton(state.angles[0], state.angles[1], state.angles[2]) : null;
     updateEndPosDisplay(endPos);
@@ -354,41 +503,18 @@ import { WaypointStore }      from "./waypoints.js";
     // 2. 平面模式射线求交
     if (planeState.active) {
       const hit = viz.intersectPlane(ndcX, ndcY);
-      if (hit) moveToPlanePoint(hit);
+      if (hit) {
+        const ik = Kinematics.inverseKinematics(hit.x, hit.y, hit.z);
+        if (ik) {
+          state.angles[0] = ik[0]; state.angles[1] = ik[1]; state.angles[2] = ik[2];
+          onAnglesChanged();
+          if (viz) viz.updatePlaneCursor(hit);
+          showStatus(`移动到 (${hit.x.toFixed(0)}, ${hit.y.toFixed(0)}, ${hit.z.toFixed(0)})`, false);
+        } else {
+          showStatus("该点不可达", true);
+        }
+      }
     }
-  }
-
-  function onPlaneKeyDown(e) {
-    if (!planeState.active || !planeState.plane) return;
-    const keyMap = {
-      ArrowRight: [PLANE_STEP, 0],
-      ArrowLeft:  [-PLANE_STEP, 0],
-      ArrowUp:    [0, PLANE_STEP],
-      ArrowDown:  [0, -PLANE_STEP],
-    };
-    const delta = keyMap[e.key];
-    if (!delta) return;
-
-    e.preventDefault();
-    // 当前末端在平面上的投影
-    const endPos = Kinematics.forwardKinematics(state.angles[0], state.angles[1], state.angles[2]).endPos;
-    const local = Kinematics.projectToPlane(endPos, planeState.plane);
-    const newWorld = Kinematics.planeToWorld(local.s + delta[0], local.t + delta[1], planeState.plane);
-    moveToPlanePoint(newWorld);
-  }
-
-  function moveToPlanePoint(worldPt) {
-    const ik = Kinematics.inverseKinematics(worldPt.x, worldPt.y, worldPt.z);
-    if (!ik) {
-      showStatus("该点不可达", true);
-      return;
-    }
-    state.angles[0] = ik[0];
-    state.angles[1] = ik[1];
-    state.angles[2] = ik[2];
-    onAnglesChanged();
-    if (viz) viz.updatePlaneCursor(worldPt);
-    showStatus(`移动到 (${worldPt.x.toFixed(0)}, ${worldPt.y.toFixed(0)}, ${worldPt.z.toFixed(0)})`, false);
   }
 
   // ==================== 标记点管理 ====================
@@ -637,17 +763,26 @@ import { WaypointStore }      from "./waypoints.js";
     });
   }
 
-  // ==================== 发送角度到 BLE ====================
-  let sendPending = false;
-  async function sendAngles() {
-    if (!state.connected || sendPending) return;
-    sendPending = true;
-    try {
-      await btManager.sendAngles(state.angles);
-    } catch (e) {
-      console.warn("BLE send error:", e);
+  // ==================== 发送角度到 BLE (队列最新值) ====================
+  let _bleSending = false;
+  let _bleNext = null;
+
+  function sendAngles() {
+    if (!state.connected) return;
+    const snap = [...state.angles];
+    if (_bleSending) { _bleNext = snap; return; }
+    _doBleSend(snap);
+  }
+
+  async function _doBleSend(angles) {
+    _bleSending = true;
+    try { await btManager.sendAngles(angles); } catch (e) { console.warn("BLE:", e); }
+    _bleSending = false;
+    if (_bleNext) {
+      const next = _bleNext;
+      _bleNext = null;
+      _doBleSend(next);
     }
-    sendPending = false;
   }
 
 })();

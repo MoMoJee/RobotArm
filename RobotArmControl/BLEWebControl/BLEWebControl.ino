@@ -56,6 +56,7 @@ const int servoPins[SERVO_COUNT] = {BASE_PIN, UPPER_PIN, LOWER_PIN, GRIPPER_PIN}
 // 当前实际角度 & 目标角度 (平滑运动用)
 static uint8_t currentAngles[SERVO_COUNT];
 static uint8_t targetAngles[SERVO_COUNT];
+static float   currentAnglesF[SERVO_COUNT]; // 浮点累加器，实现协调运动子度平滑
 
 Ticker motionTicker;
 
@@ -120,22 +121,43 @@ static void applyLimits(uint8_t* angles) {
 }
 
 // ==================== 平滑运动 (Ticker 回调, 15ms) ====================
+// 协调运动: 所有轴按各自 delta 比例分配速度，同时到达目标
 static void motionStep() {
+  // 计算各轴剩余位移量，找到最大値作为步进频度基准
+  float maxDelta = 0.0f;
+  for (int i = 0; i < SERVO_COUNT; i++) {
+    float d = fabsf((float)targetAngles[i] - currentAnglesF[i]);
+    if (d > maxDelta) maxDelta = d;
+  }
+  if (maxDelta < 0.02f) return; // 已到达目标
+
+  // 领头轴最大步进 3°/tick ≈ 200°/s，其余轴按比例缩放
+  const float MAX_STEP = 3.0f;
+
   bool changed = false;
   for (int i = 0; i < SERVO_COUNT; i++) {
-    if (currentAngles[i] < targetAngles[i]) {
-      currentAngles[i]++;
-      servos[i].write(currentAngles[i]);
-      changed = true;
-    } else if (currentAngles[i] > targetAngles[i]) {
-      currentAngles[i]--;
-      servos[i].write(currentAngles[i]);
+    float target = (float)targetAngles[i];
+    float delta  = target - currentAnglesF[i];
+    if (fabsf(delta) < 0.02f) continue;
+
+    // 比例步进: 剩余位移量越大走得越快
+    float step = (fabsf(delta) / maxDelta) * MAX_STEP;
+    if (step < 0.05f) step = 0.05f; // 保证最小步进不卡死
+
+    if (delta > 0) {
+      currentAnglesF[i] = fminf(currentAnglesF[i] + step, target);
+    } else {
+      currentAnglesF[i] = fmaxf(currentAnglesF[i] - step, target);
+    }
+
+    uint8_t newAngle = (uint8_t)roundf(currentAnglesF[i]);
+    if (newAngle != currentAngles[i]) {
+      currentAngles[i] = newAngle;
+      servos[i].write(newAngle);
       changed = true;
     }
   }
-  if (changed) {
-    stateChanged = true;
-  }
+  if (changed) stateChanged = true;
 }
 
 // ==================== BLE 回调 ====================
@@ -197,8 +219,9 @@ void setup() {
 
   // 初始化角度
   for (int i = 0; i < SERVO_COUNT; i++) {
-    currentAngles[i] = initialAngles[i];
-    targetAngles[i]  = initialAngles[i];
+    currentAngles[i]  = initialAngles[i];
+    targetAngles[i]   = initialAngles[i];
+    currentAnglesF[i] = (float)initialAngles[i]; // 浮点累加器同步
   }
 
   // 初始化舵机
